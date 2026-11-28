@@ -9,6 +9,7 @@ import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.RegisterCommandsEvent
 import net.neoforged.neoforge.event.entity.player.PlayerEvent
 import net.neoforged.neoforge.event.server.ServerStartingEvent
+import net.neoforged.neoforge.event.server.ServerStoppedEvent
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
 import org.slf4j.LoggerFactory
 
@@ -38,6 +39,10 @@ object DBHVaultNeoForge {
         val bus = NeoForge.EVENT_BUS
         bus.addListener(ServerStartingEvent::class.java) { event -> VaultBootstrap.start(event.server) }
         bus.addListener(ServerStoppingEvent::class.java) { _ -> VaultBootstrap.stop() }
+        // ServerStoppingEvent is skipped when the server crashes; ServerStoppedEvent
+        // always fires, so teardown and the telemetry flush still happen then.
+        // stop() is safe to call twice.
+        bus.addListener(ServerStoppedEvent::class.java) { _ -> VaultBootstrap.stop() }
         bus.addListener(PlayerEvent.PlayerLoggedInEvent::class.java) { _ -> VaultBootstrap.recordActivity() }
         bus.addListener(PlayerEvent.PlayerLoggedOutEvent::class.java) { _ -> VaultBootstrap.recordActivity() }
         // Minecraft rebuilds the command tree on /reload. This puts /vault back;

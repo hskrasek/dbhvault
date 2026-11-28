@@ -28,6 +28,8 @@ This repo uses git for version control.
 | Decompile Minecraft for IDE navigation | `./gradlew :fabric:genSources` |
 | Clean build outputs | `./gradlew clean` |
 
+Always qualify `runServer` with the module. A bare `./gradlew runServer` starts both dev servers at once, on the same port.
+
 There is intentionally no client run task — see "Server-only enforcement" below.
 
 The build needs **both JDK 21 and JDK 25**. `gradle.properties` tells Gradle to find them through the `JDK21` and `JDK25` environment variables, so set both to the JDK home directories (and `JAVA_HOME` to JDK 25) before running Gradle. The wrapper auto-downloads Gradle 9.4.
@@ -60,7 +62,7 @@ If a line in `shared-mc` stops compiling on one version, add a function to **bot
 Both entrypoints only map loader events onto `VaultBootstrap` (`start`, `stop`, `recordActivity`, `registerCommands`) and pass version tags to `Telemetry.init`.
 
 - **Fabric:** `dev.skrasek.dbhvault.DBHVault`, a Kotlin `object` implementing `DedicatedServerModInitializer`. `fabric.mod.json` therefore uses `"adapter": "kotlin"` — without it, Loader would call a no-arg Java constructor and fail. Any new Fabric entrypoint declared as a Kotlin `object` must also set `"adapter": "kotlin"`.
-- **NeoForge:** `dev.skrasek.dbhvault.DBHVaultNeoForge`, a Kotlin `object` annotated `@Mod("dbhvault", dist = [Dist.DEDICATED_SERVER])`. This works because `neoforge.mods.toml` sets `modLoader = "kotlinforforge"`. It also listens for `RegisterCommandsEvent` so `/vault` survives `/reload`.
+- **NeoForge:** `dev.skrasek.dbhvault.DBHVaultNeoForge`, a Kotlin `object` annotated `@Mod("dbhvault", dist = [Dist.DEDICATED_SERVER])`. This works because `neoforge.mods.toml` sets `modLoader = "kotlinforforge"`. It also listens for `RegisterCommandsEvent` so `/vault` survives `/reload`, and for `ServerStoppedEvent` as well as `ServerStoppingEvent`, because only the former fires after a crash.
 
 ### Server-only enforcement
 
@@ -86,7 +88,7 @@ zstd-jni, tomlkt, `io.sentry:sentry` and `io.sentry:sentry-log4j2` are nested in
 
 NeoForge specifics (see the `bundled` helper in `neoforge/build.gradle.kts`):
 
-- zstd-jni must be nested, never shaded flat, and its accepted range excludes 1.5.7-18..21 (broken module descriptor).
+- zstd-jni must be nested, never shaded flat, and its accepted range excludes 1.5.7-18..21 (broken module descriptor; see `zstd_jni_jarjar_max`).
 - Dev runs on 1.21.1 need each plain library on `additionalRuntimeClasspath` too. That loads it into the lowest class-loading layer, **below** Kotlin for Forge. tomlkt needs kotlinx-serialization from KFF, so for dev runs it is instead re-stamped as a `GAMELIBRARY` jar (`tomlktGameLibrary` task). A new library that depends on Kotlin libraries needs the same treatment.
 - If zstd-jni fails to load, the mod silently falls back to zip. After touching bundling, check that `/vault backup` still writes a `.tar.zst`.
 
@@ -107,6 +109,8 @@ The mixin config's `compatibilityLevel` is `JAVA_25` and must match the Java too
 ### Version pinning
 
 `gradle.properties` is the single source of truth for every external version (both Minecraft versions, Loader, Loom, Fabric API, NeoForge, ModDevGradle, Kotlin for Forge, Kotlin, libraries, mod identity). Plugin versions are threaded through `settings.gradle.kts`'s `pluginManagement` block and declared `apply false` in the root `build.gradle.kts`, so module build files carry no version literals. Bumping anything starts in `gradle.properties`.
+
+The NeoForge jar declares a version *range* for each nested library; the exclusive upper bounds are the `*_jarjar_max` properties. When bumping zstd-jni, tomlkt or Sentry up to its bound, raise the bound too, or the range becomes empty.
 
 `log4j_version`, `slf4j_version` and `commons_compress_version` are pinned to what Minecraft **1.21.1** ships, so `common` cannot use an API the older server lacks.
 
