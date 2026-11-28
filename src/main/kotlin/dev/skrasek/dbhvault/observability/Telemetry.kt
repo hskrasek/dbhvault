@@ -6,8 +6,6 @@ import io.sentry.Sentry
 import io.sentry.SentryEvent
 import io.sentry.SentryOptions
 import io.sentry.log4j2.SentryAppender
-import net.fabricmc.loader.api.FabricLoader
-import net.minecraft.SharedConstants
 import org.apache.logging.log4j.Level
 import org.apache.logging.log4j.core.LoggerContext
 import org.apache.logging.log4j.core.config.Configuration
@@ -30,13 +28,15 @@ object Telemetry {
     private var sink: TelemetrySink = NoOpSink
 
     /**
-     * Initialize from the bundled `dbhvault.build.properties` resource. If the
+     * Initialize from the bundled `dbhvault.build.properties` resource, tagging
+     * every event with [tags] (game and loader versions, supplied by the
+     * loader entrypoint). If the
      * `sentry.dsn` value is blank, this is a no-op (the sink stays [NoOpSink]).
      * Any internal failure is caught and logged at WARN — telemetry init never
      * propagates an exception.
      */
     @JvmStatic
-    fun init() {
+    fun init(tags: Map<String, String>) {
         try {
             val props = Telemetry::class.java.classLoader
                 .getResourceAsStream(BUILD_PROPERTIES_RESOURCE)
@@ -47,7 +47,7 @@ object Telemetry {
             }
             val dsn = props.getProperty("sentry.dsn", "")
             val modVersion = props.getProperty("mod.version", "unknown")
-            initInternal(dsn, modVersion)
+            initInternal(dsn, modVersion, tags)
         } catch (t: Throwable) {
             logger.warn("Telemetry init failed; continuing with NoOpSink", t)
         }
@@ -58,7 +58,11 @@ object Telemetry {
      * exercise the blank-vs-non-blank branches without touching the
      * `dbhvault.build.properties` resource.
      */
-    internal fun initInternal(dsn: String, modVersion: String = "unknown") {
+    internal fun initInternal(
+        dsn: String,
+        modVersion: String = "unknown",
+        tags: Map<String, String> = emptyMap(),
+    ) {
         if (dsn.isBlank()) return
         try {
             Sentry.init { options ->
@@ -70,7 +74,7 @@ object Telemetry {
                 }
             }
             attachLog4j2Appender()
-            sink = SentrySink()
+            sink = SentrySink(tags)
             logger.info("Telemetry initialized (release dbhvault@{})", modVersion)
         } catch (t: Throwable) {
             logger.warn("Sentry init failed; continuing with NoOpSink", t)
@@ -178,14 +182,10 @@ object NoOpSink : TelemetrySink {
     override fun shutdown() {}
 }
 
-internal class SentrySink : TelemetrySink {
-    private val mcVersion: String = readMcVersion()
-    private val loaderVersion: String = readFabricLoaderVersion()
-
+internal class SentrySink(tags: Map<String, String>) : TelemetrySink {
     init {
         Sentry.configureScope { scope ->
-            scope.setTag("minecraft.version", mcVersion)
-            scope.setTag("fabric.loader.version", loaderVersion)
+            tags.forEach { (key, value) -> scope.setTag(key, value) }
         }
     }
 
@@ -218,19 +218,5 @@ internal class SentrySink : TelemetrySink {
 
     override fun shutdown() {
         Sentry.close()
-    }
-
-    private fun readMcVersion(): String = try {
-        SharedConstants.getCurrentVersion().name()
-    } catch (t: Throwable) {
-        "unknown"
-    }
-
-    private fun readFabricLoaderVersion(): String = try {
-        FabricLoader.getInstance().getModContainer("fabricloader")
-            .map { it.metadata.version.friendlyString }
-            .orElse("unknown")
-    } catch (t: Throwable) {
-        "unknown"
     }
 }

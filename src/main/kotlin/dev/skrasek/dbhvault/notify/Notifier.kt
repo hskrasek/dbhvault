@@ -1,6 +1,7 @@
 package dev.skrasek.dbhvault.notify
 
 import dev.skrasek.dbhvault.config.BroadcastScope
+import dev.skrasek.dbhvault.platform.Platform
 import dev.skrasek.dbhvault.util.Messages
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
@@ -43,7 +44,7 @@ class Notifier(private val server: MinecraftServer) {
         server.execute {
             val playerList = server.playerList
             for (player in playerList.players) {
-                if (scope == BroadcastScope.OPS_ONLY && !playerList.isOp(player.nameAndId())) continue
+                if (scope == BroadcastScope.OPS_ONLY && !Platform.isOp(server, player)) continue
                 player.sendSystemMessage(text)
             }
         }
