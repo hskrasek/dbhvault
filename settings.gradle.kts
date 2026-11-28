@@ -17,3 +17,5 @@ pluginManagement {
 }
 
 rootProject.name = "dbhvault"
+
+include("common", "fabric")
