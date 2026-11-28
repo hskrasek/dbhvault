@@ -107,6 +107,20 @@ class TelemetryTest {
     }
 
     @Test
+    fun `initInternal sets caller-supplied tags on the Sentry scope`() {
+        Telemetry.installSinkForTest(NoOpSink)
+        Telemetry.initInternal(
+            dsn = "https://fake@localhost.invalid/0",
+            tags = mapOf("minecraft.version" to "1.21.1", "neoforge.version" to "21.1.265"),
+        )
+
+        var tags: Map<String, String> = emptyMap()
+        io.sentry.Sentry.configureScope { scope -> tags = scope.tags.toMap() }
+        assertEquals("1.21.1", tags["minecraft.version"])
+        assertEquals("21.1.265", tags["neoforge.version"])
+    }
+
+    @Test
     fun `initInternal with non-blank DSN swaps to a non-NoOp sink`() {
         // The `.invalid` TLD (RFC 2606) guarantees DNS won't resolve, so even if
         // the SDK schedules a transport flush, no real network call lands.

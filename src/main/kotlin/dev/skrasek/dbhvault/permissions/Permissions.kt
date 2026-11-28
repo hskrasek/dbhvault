@@ -1,20 +1,12 @@
 package dev.skrasek.dbhvault.permissions
 
+import dev.skrasek.dbhvault.platform.Platform
 import net.minecraft.commands.CommandSourceStack
-import net.minecraft.server.permissions.Permissions as MojangPermissions
 
 /**
  * Permission gating for `/vault` subcommands.
  *
- * 26.1 introduced a typed permissions abstraction: `source.permissions()` returns
- * a `PermissionSet` and `hasPermission(Permission)` does the check. Op-level
- * integers map onto named `Permission` constants in
- * [net.minecraft.server.permissions.Permissions]:
- *
- *   - 1 → [MojangPermissions.COMMANDS_MODERATOR]
- *   - 2 → [MojangPermissions.COMMANDS_GAMEMASTER]
- *   - 3 → [MojangPermissions.COMMANDS_ADMIN]
- *   - 4 → [MojangPermissions.COMMANDS_OWNER]
+ * The op-level check itself is version-specific and lives in [Platform].
  *
  * **LuckPerms note:** the original spec called for fabric-permissions-api
  * with LuckPerms fallback. As of 2026-05 that library has no 26.1-compatible
@@ -45,12 +37,6 @@ object Permissions {
     @Suppress("UNUSED_PARAMETER")
     fun check(source: CommandSourceStack, node: String, fallbackOp: Int = 4): Boolean {
         if (fallbackOp <= 0) return true
-        val permission = when {
-            fallbackOp >= 4 -> MojangPermissions.COMMANDS_OWNER
-            fallbackOp >= 3 -> MojangPermissions.COMMANDS_ADMIN
-            fallbackOp >= 2 -> MojangPermissions.COMMANDS_GAMEMASTER
-            else -> MojangPermissions.COMMANDS_MODERATOR
-        }
-        return source.permissions().hasPermission(permission)
+        return Platform.hasOpLevel(source, fallbackOp)
     }
 }
