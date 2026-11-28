@@ -12,6 +12,9 @@ val zstdJniVersion = property("zstd_jni_version") as String
 val tomlktVersion = property("tomlkt_version") as String
 val kotlinxCoroutinesVersion = property("kotlinx_coroutines_version") as String
 val sentryVersion = property("sentry_version") as String
+val zstdJniJarJarMax = property("zstd_jni_jarjar_max") as String
+val tomlktJarJarMax = property("tomlkt_jarjar_max") as String
+val sentryJarJarMax = property("sentry_jarjar_max") as String
 
 base.archivesName.set("$archivesBaseName-neoforge")
 
@@ -105,14 +108,13 @@ dependencies {
     compileOnly("org.jetbrains.kotlinx:kotlinx-coroutines-core:$kotlinxCoroutinesVersion")
 
     // zstd-jni must be nested, never shaded flat: a flat copy collides with any
-    // other mod that ships it. 1.5.7-18 through -21 have a broken module
-    // descriptor, so the range stops short of them.
-    bundled("com.github.luben:zstd-jni", zstdJniVersion, "[$zstdJniVersion,1.5.7-18)")
-    bundled("net.peanuuutz.tomlkt:tomlkt-jvm", tomlktVersion, "[$tomlktVersion,0.4)", devClasspath = false)
+    // other mod that ships it. Range upper bounds live in gradle.properties.
+    bundled("com.github.luben:zstd-jni", zstdJniVersion, "[$zstdJniVersion,$zstdJniJarJarMax)")
+    bundled("net.peanuuutz.tomlkt:tomlkt-jvm", tomlktVersion, "[$tomlktVersion,$tomlktJarJarMax)", devClasspath = false)
     tomlktDev("net.peanuuutz.tomlkt:tomlkt-jvm:$tomlktVersion")
     runtimeOnly(files(tomlktGameLibrary))
-    bundled("io.sentry:sentry", sentryVersion, "[$sentryVersion,8.41)")
-    bundled("io.sentry:sentry-log4j2", sentryVersion, "[$sentryVersion,8.41)")
+    bundled("io.sentry:sentry", sentryVersion, "[$sentryVersion,$sentryJarJarMax)")
+    bundled("io.sentry:sentry-log4j2", sentryVersion, "[$sentryVersion,$sentryJarJarMax)")
 }
 
 tasks.processResources {
