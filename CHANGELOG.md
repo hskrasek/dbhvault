@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] — Unreleased
+
+### Added
+
+- **NeoForge support** — a second jar, `dbhvault-neoforge-<version>.jar`, for
+  NeoForge 21.1.265+ on Minecraft 1.21.1 (Java 21). It shares all backup,
+  retention, scheduling, config and `/vault` command code with the Fabric
+  jar, so archives and `config/dbhvault.toml` are interchangeable between the
+  two. Requires Kotlin for Forge 5.x (5.11 or newer) on the server; players
+  install nothing. On NeoForge, `/vault` stays registered after `/reload`.
+
+### Changed
+
+- The Fabric jar is now named `dbhvault-fabric-<version>.jar` (was
+  `dbhvault-<version>.jar`). Its behaviour is unchanged.
+- The build is split into `common`, `fabric` and `neoforge` modules and now
+  needs both JDK 21 and JDK 25 (see the README).
+
 ## [1.3.0] — 2026-10-04
 
 ### Added

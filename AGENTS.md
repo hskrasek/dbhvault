@@ -1,107 +1,141 @@
 # AGENTS.md
 
-This file provides guidance to AI coding agents when working with code in this repository.
+This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
 
 ## Project
 
-**DBHVault** — a server-only Fabric mod for Minecraft 26.1–26.3, written in Kotlin. Provides scheduled and manual world backups (with retention, idle-skip, and Sentry error reporting) for the Dashboarders Heaven server. Built against 26.3; the jar declares a `>=26.1 <26.4` compatibility range so one artifact loads on all three. See `CHANGELOG.md` for release history.
+**DBHVault** — a server-only world-backup mod for the Dashboarders Heaven servers, written in Kotlin. One repo and one version number produce two jars:
+
+| Jar | Loader | Minecraft | Java |
+| --- | --- | --- | --- |
+| `dbhvault-fabric-<version>.jar` | Fabric | 26.1–26.3 (built against 26.3, declares `>=26.1 <26.4`) | 25 |
+| `dbhvault-neoforge-<version>.jar` | NeoForge 21.1.265+ | 1.21.1 | 21 |
+
+Both must behave identically: same archive format, config file, and `/vault` commands. Backup logic exists once; the loader modules are wiring.
+
+## Repository
+
+This repo uses git for version control.
 
 ## Commands
 
 | Task | Command |
 | --- | --- |
-| Run dev dedicated server | `./gradlew runServer` |
-| Run unit tests (JUnit 5 + MockK) | `./gradlew test` |
-| Build the mod jar | `./gradlew build` |
-| Decompile Minecraft for IDE navigation | `./gradlew genSources` |
+| Build both jars and run all tests | `./gradlew build` |
+| Run the tests only | `./gradlew :common:test` |
+| Run the Fabric dev server (26.3) | `./gradlew :fabric:runServer` |
+| Run the NeoForge dev server (1.21.1) | `./gradlew :neoforge:runServer` |
+| Decompile Minecraft for IDE navigation | `./gradlew :fabric:genSources` |
 | Clean build outputs | `./gradlew clean` |
 
-There is intentionally no `runClient` task — see "Server-only enforcement" below. The wrapper auto-downloads Gradle 9.4; JDK 25 must be selectable via `JAVA_HOME` or Gradle toolchain auto-provisioning.
+There is intentionally no client run task — see "Server-only enforcement" below.
+
+The build needs **both JDK 21 and JDK 25**. `gradle.properties` tells Gradle to find them through the `JDK21` and `JDK25` environment variables, so set both to the JDK home directories (and `JAVA_HOME` to JDK 25) before running Gradle. The wrapper auto-downloads Gradle 9.4.
 
 ## Architecture
 
-### Source layout (`src/main/kotlin/dev/skrasek/dbhvault/`)
+### Module layout
 
-- `DBHVault.kt` — `DedicatedServerModInitializer` entrypoint. Bootstraps on `SERVER_STARTING` (builds config, orchestrator, scheduler, registers `/vault` on the live dispatcher), tears down on `SERVER_STOPPING`, and records player activity on join/disconnect.
-- `DBHVaultRuntime.kt` — holds the live wiring (scope, orchestrator, registry, scheduler, idle tracker, notifier) and the current `Config`. `applyConfig` updates, persists, and broadcasts a config change. Callbacks read config via `runtime.config()` so runtime edits take effect without restart.
-- `backup/` — `BackupOrchestrator` (freeze world, archive, then retention), `BackupRequest`/`BackupResult`, `BackupMetadata`, `BackupNaming`, `WorldFlush`.
-  - `backup/archive/` — `BackupArchiver` with `TarZstdArchiver` (default) and `ZipArchiver` (fallback when zstd-jni native init fails); `ArchiverFactory` picks the effective format.
-  - `backup/storage/` — `BackupRegistry` (scan/list backups on disk), `RetentionPolicy`, `HybridRetention` (keep last N *or* within X days; pinned backups never pruned).
-- `command/` — `/vault` Brigadier tree: `VaultCommand` registers `backup`, `list`, `info`, `schedule`, `retention`, `idle`, `config` subcommands (one class each).
-- `config/` — `Config`, `ConfigDefaults` (default TOML), `ConfigManager` (tomlkt; file at `config/dbhvault.toml`; values are clamped to command ranges; a malformed file is not overwritten).
-- `schedule/` — `BackupScheduler`, `IdleTracker`, `Clock`.
-- `notify/Notifier.kt` — chat broadcasts scoped by `ALL_PLAYERS` / `OPS_ONLY` etc.
-- `observability/Telemetry.kt` — Sentry init/shutdown and exception capture.
-- `permissions/Permissions.kt` — op-level checks (4 for mutating commands, 2 for `list`/`info`). fabric-permissions-api has no 26.1-compatible release, so the node constants are reserved hooks only.
-- `util/` — `ByteFormat`, `Messages` (chat formatting).
+```
+common/      Gradle project. Plain Kotlin, Java 21, no Minecraft on the classpath.
+             Backup, archive, retention, schedule, config, telemetry, and ALL tests.
+shared-mc/   NOT a Gradle project — a source directory compiled into both loaders.
+             Commands, notifier, permissions, world flush, VaultBootstrap.
+fabric/      Gradle project. Loom, Java 25, Minecraft 26.3. Entrypoint + metadata.
+neoforge/    Gradle project. ModDevGradle, Java 21, NeoForge 21.1.265. Entrypoint + metadata.
+```
 
-Tests live in `src/test/kotlin/` and mirror the main package structure.
+- `shared-mc` is compiled twice because its source is identical on both Minecraft versions but must link against each one separately. Code there must compile against **both** 1.21.1 and 26.3.
+- `common` classes are packed into each loader jar as plain classes (`tasks.jar { from(commonMain.output) }`), not as a nested jar. The loader modules depend on `common`'s compiled output, not on `project(":common")`: Loom rejects project dependencies that are not Loom projects.
+- Loom and ModDevGradle must never be applied to the same project.
 
-### Server-only enforcement (three layers)
+### Version seams: `Platform.kt`
 
-The mod refuses to run on a client through three independent mechanisms — keep all three aligned when changing entrypoints or environment:
+Each loader module has its own `dev/skrasek/dbhvault/platform/Platform.kt` — same package, same object name, same function signatures, different bodies. It holds the Minecraft calls that differ between 1.21.1 and 26.x (op-level check, is-player-op, game version name). `shared-mc` calls `Platform` and never branches on version itself.
 
-1. **`fabric.mod.json`** declares `"environment": "server"`, so Fabric Loader skips the mod on a logical client entirely.
-2. **The entrypoint** `dev.skrasek.dbhvault.DBHVault` implements `DedicatedServerModInitializer` (not `ModInitializer`). Its `onInitializeServer()` only fires on a *dedicated* server — never on the integrated server inside single-player.
-3. **`build.gradle.kts`** does *not* call `splitEnvironmentSourceSets()`, and the `loom { mods { } }` block only registers `sourceSets["main"]`. There is no `src/client/`.
+If a line in `shared-mc` stops compiling on one version, add a function to **both** `Platform.kt` files. Do not introduce an interface, and do not put backup logic in a loader module.
 
-When writing new code, do not import `net.minecraft.client.*`. Those classes resolve in the IDE because Loom's dev classpath includes them, but they crash on a dedicated server with `NoClassDefFoundError`.
+### Entrypoints
 
-### Kotlin entrypoint via fabric-language-kotlin
+Both entrypoints only map loader events onto `VaultBootstrap` (`start`, `stop`, `recordActivity`, `registerCommands`) and pass version tags to `Telemetry.init`.
 
-`DBHVault` is declared as a Kotlin `object` (singleton). The entrypoint in `fabric.mod.json` therefore uses `"adapter": "kotlin"` — without it, Loader would call a no-arg Java constructor and fail because Kotlin `object` only exposes a static `INSTANCE` field. Any new entrypoint declared as a Kotlin `object` must also set `"adapter": "kotlin"`.
+- **Fabric:** `dev.skrasek.dbhvault.DBHVault`, a Kotlin `object` implementing `DedicatedServerModInitializer`. `fabric.mod.json` therefore uses `"adapter": "kotlin"` — without it, Loader would call a no-arg Java constructor and fail. Any new Fabric entrypoint declared as a Kotlin `object` must also set `"adapter": "kotlin"`.
+- **NeoForge:** `dev.skrasek.dbhvault.DBHVaultNeoForge`, a Kotlin `object` annotated `@Mod("dbhvault", dist = [Dist.DEDICATED_SERVER])`. This works because `neoforge.mods.toml` sets `modLoader = "kotlinforforge"`. It also listens for `RegisterCommandsEvent` so `/vault` survives `/reload`.
 
-`fabric-language-kotlin` is both a build dependency (`implementation` in `build.gradle.kts`) and a runtime dependency users must install (declared in `depends`). `kotlinx-coroutines-core` is deliberately *not* bundled because FLK provides it.
+### Server-only enforcement
 
-### Dependencies and jar-in-jar
+The mod must never run on a client. Keep these aligned when changing entrypoints:
 
-`zstd-jni`, `tomlkt`, `sentry`, and `sentry-log4j2` are both `implementation` and `include` (Loom's `include` is non-transitive, so list each artifact explicitly). Do not bundle `log4j-*` — Minecraft supplies it.
+- **Fabric (three layers):** `fabric.mod.json` declares `"environment": "server"`; the entrypoint implements `DedicatedServerModInitializer` (not `ModInitializer`); and `fabric/build.gradle.kts` does not call `splitEnvironmentSourceSets()` and has no client source set.
+- **NeoForge:** `dist = [Dist.DEDICATED_SERVER]` on the `@Mod` annotation. The mod registers no network payloads, registries, or custom argument types, so clients do not need it installed. Adding any of those would change that.
 
-### Mixins must be Java
+Do not import `net.minecraft.client.*` anywhere. Those classes resolve in the IDE but crash a dedicated server with `NoClassDefFoundError`.
 
-The mixin config `dbhvault.mixins.json` exists (package `dev.skrasek.dbhvault.mixin`) but currently registers no mixins and there is no `src/main/java/` directory. If you add one, mixin classes must be Java under `src/main/java/dev/skrasek/dbhvault/mixin/` and listed in `dbhvault.mixins.json`; Kotlin files cannot be mixin targets. To call into Kotlin from a mixin, annotate Kotlin members with `@JvmStatic` on a Kotlin `object` or `companion object`.
+### Kotlin runtime
 
-The mixin config's `compatibilityLevel` is `JAVA_25` and must match the Java toolchain in `build.gradle.kts`.
+Neither jar bundles Kotlin. The server must have the loader's Kotlin mod installed:
 
-### Minecraft 26.x specifics
+- **Fabric:** `fabric-language-kotlin` (in `depends`).
+- **NeoForge:** Kotlin for Forge, **5.x line only** (6.x targets 1.21.9+). The build compiles against 5.11.0 (Kotlin 2.3.0) so the whole repo stays on one Kotlin compiler version; servers may run any newer 5.x.
 
-26.1 is the first **unobfuscated** Minecraft release. Day-to-day consequences for editing the build:
+Both provide the Kotlin stdlib, kotlinx-coroutines and kotlinx-serialization — never bundle those.
+
+### Bundled libraries
+
+zstd-jni, tomlkt, `io.sentry:sentry` and `io.sentry:sentry-log4j2` are nested in each jar: Loom `include(...)` on Fabric, `jarJar(...)` on NeoForge. Both are non-transitive, so every jar is listed explicitly.
+
+NeoForge specifics (see the `bundled` helper in `neoforge/build.gradle.kts`):
+
+- zstd-jni must be nested, never shaded flat, and its accepted range excludes 1.5.7-18..21 (broken module descriptor).
+- Dev runs on 1.21.1 need each plain library on `additionalRuntimeClasspath` too. That loads it into the lowest class-loading layer, **below** Kotlin for Forge. tomlkt needs kotlinx-serialization from KFF, so for dev runs it is instead re-stamped as a `GAMELIBRARY` jar (`tomlktGameLibrary` task). A new library that depends on Kotlin libraries needs the same treatment.
+- If zstd-jni fails to load, the mod silently falls back to zip. After touching bundling, check that `/vault backup` still writes a `.tar.zst`.
+
+### Mixins must be Java (Fabric only)
+
+There are currently no mixins. If one is added: mixin classes live under `fabric/src/main/java/dev/skrasek/dbhvault/mixin/` and are registered in `fabric/src/main/resources/dbhvault.mixins.json`. Mixin's annotation processor does not understand Kotlin's synthetic constructs, so mixins cannot be Kotlin. To call into Kotlin from a mixin, annotate Kotlin members with `@JvmStatic` on an `object` or `companion object`.
+
+The mixin config's `compatibilityLevel` is `JAVA_25` and must match the Java toolchain in `fabric/build.gradle.kts`. The NeoForge module has no mixin config.
+
+### Minecraft 26.1+ specifics (Fabric module)
+
+26.1 is the first **unobfuscated** Minecraft release:
 
 - Mod dependencies use plain `implementation(...)` — *not* `modImplementation(...)`.
 - There is no `mappings(...)` line; Mojang ships parameter names directly.
 - The publishable artifact comes from `tasks.jar` — there is no `remapJar` step.
-- Code must compile against 26.3 yet run on 26.1–26.3; avoid APIs that exist only in the newest version.
 
 ### Version pinning
 
-`gradle.properties` is the single source of truth for every external version (Minecraft, Loader, Loom, Fabric API, Kotlin, fabric-language-kotlin, mod version, Sentry, test libraries). Plugin versions are threaded through `settings.gradle.kts`'s `pluginManagement` block so `build.gradle.kts`'s `plugins { }` carries no version literals. Bumping anything starts in `gradle.properties`; never hardcode a version in `build.gradle.kts`.
+`gradle.properties` is the single source of truth for every external version (both Minecraft versions, Loader, Loom, Fabric API, NeoForge, ModDevGradle, Kotlin for Forge, Kotlin, libraries, mod identity). Plugin versions are threaded through `settings.gradle.kts`'s `pluginManagement` block and declared `apply false` in the root `build.gradle.kts`, so module build files carry no version literals. Bumping anything starts in `gradle.properties`.
 
-Kotlin is intentionally pinned to 2.3.21 so the single jar runs on 26.1's FLK (2.3.21) and newer FLK builds (backward-compatible). Bump only if dropping 26.1 support.
+`log4j_version`, `slf4j_version` and `commons_compress_version` are pinned to what Minecraft **1.21.1** ships, so `common` cannot use an API the older server lacks.
 
-Releases: bump `mod_version`, add a `CHANGELOG.md` entry (Keep a Changelog format), and update the `fabric.mod.json` `depends.minecraft` range if the supported versions change.
+### Resource templating
 
-### Resource templating and Sentry DSN
+- `common` expands `${version}` and `${sentry_dsn}` in `dbhvault.build.properties`.
+- `fabric` expands `${version}` in `fabric.mod.json`.
+- `neoforge` expands `${version}` in `META-INF/neoforge.mods.toml`.
 
-`tasks.processResources` expands `${version}` and `${sentry_dsn}` in `fabric.mod.json` and `dbhvault.build.properties`. No other tokens are expanded — extend the `templateProps` map in `build.gradle.kts` if you need more.
-
-The Sentry DSN comes from the gitignored `local.properties` (copy `local.properties.example`); leave it blank in dev. `SENTRY_AUTH_TOKEN` in the environment enables source-bundle upload for release builds.
+Extend the `expand(...)` map in the owning module's build file if you need more tokens.
 
 ### Where to add code
 
-- New mod logic → `src/main/kotlin/dev/skrasek/dbhvault/` (Kotlin), with tests under `src/test/kotlin/`.
-- New `/vault` subcommands → a new class in `command/`, registered in `VaultCommand.registerDirect`, gated through `Permissions.check`.
-- New mixin classes → Java only (see above) and register in `dbhvault.mixins.json`.
-- New translation strings → `src/main/resources/assets/dbhvault/lang/en_us.json`.
+- Backup logic with no Minecraft types → `common/src/main/kotlin/dev/skrasek/dbhvault/`, with tests in `common/src/test/`.
+- Minecraft-facing code that is the same on both versions (commands, chat) → `shared-mc/src/main/kotlin/dev/skrasek/dbhvault/`.
+- A Minecraft call that differs by version → both `Platform.kt` files.
+- Loader event wiring → that loader's entrypoint.
+- Translation strings → `shared-mc/src/main/resources/assets/dbhvault/lang/en_us.json`.
 
 ### Renaming the mod ID
 
-The string `dbhvault` is hardcoded in several places. Renaming requires touching all of them:
+The string `dbhvault` is hardcoded in these places. Renaming requires touching all of them:
 
-1. `fabric.mod.json` — `id`, `mixins[]`, `entrypoints.server[].value` package, `icon` path
-2. `dbhvault.mixins.json` — filename and `package` field
-3. `src/main/resources/assets/dbhvault/` — directory name
-4. `build.gradle.kts` — `loom { mods { register("dbhvault") } }`, and the `dbhvault.build.properties` filename match in `processResources`
-5. `gradle.properties` — `archives_base_name`
-6. `DBHVault.MOD_ID`, the `config/dbhvault.toml` path in `DBHVault.bootstrap`, and the Sentry `projectName` in `build.gradle.kts`
+1. `fabric/src/main/resources/fabric.mod.json` — `id`, `mixins[]`, `entrypoints.server[].value` package, `icon` path
+2. `fabric/src/main/resources/dbhvault.mixins.json` — filename and `package` field
+3. `neoforge/src/main/resources/META-INF/neoforge.mods.toml` — `modId` and every `[[dependencies.dbhvault]]` header
+4. `VaultBootstrap.MOD_ID` in `shared-mc` (used by the NeoForge `@Mod` annotation)
+5. `shared-mc/src/main/resources/assets/dbhvault/` — directory name
+6. `loom { mods { register("dbhvault") } }` and `neoForge { mods { register("dbhvault") } }` in the two module build files
+7. `gradle.properties` — `archives_base_name`
 
-Plus `settings.gradle.kts`'s `rootProject.name` and the Kotlin/Java package directories.
+Plus `settings.gradle.kts`'s `rootProject.name` and the Kotlin package directories.

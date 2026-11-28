@@ -1,0 +1,31 @@
+modLoader = "kotlinforforge"
+loaderVersion = "[5.11,)"
+license = "Apache-2.0"
+
+[[mods]]
+modId = "dbhvault"
+version = "${version}"
+displayName = "DBHVault"
+authors = "Hunter Skrasek"
+description = "Daily Backup, Heaven's Vault — server-side world backups."
+
+[[dependencies.dbhvault]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.265,)"
+ordering = "NONE"
+side = "SERVER"
+
+[[dependencies.dbhvault]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1]"
+ordering = "NONE"
+side = "SERVER"
+
+[[dependencies.dbhvault]]
+modId = "kotlinforforge"
+type = "required"
+versionRange = "[5.11,)"
+ordering = "NONE"
+side = "SERVER"

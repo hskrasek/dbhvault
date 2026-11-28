@@ -3,59 +3,72 @@
 > **D**aily **B**ackup, **H**eaven's **V**ault — server-side world backups for
 > Dashboarders Heaven.
 
-A Fabric **server-only** mod for Minecraft 26.1.x, written in Kotlin.
+A **server-only** world-backup mod written in Kotlin, built for two servers
+from one codebase:
+
+| Jar | Loader | Minecraft | Java |
+| --- | --- | --- | --- |
+| `dbhvault-fabric-<version>.jar` | Fabric | 26.1–26.3 | 25 |
+| `dbhvault-neoforge-<version>.jar` | NeoForge 21.1.265+ | 1.21.1 | 21 |
+
+Both jars share the same backup logic, archive format, `config/dbhvault.toml`
+and `/vault` commands.
+
+## Installing
+
+Players never install DBHVault; it goes on the server only.
+
+- **Fabric:** put `dbhvault-fabric-<version>.jar` in `mods/` alongside
+  [Fabric API](https://modrinth.com/mod/fabric-api) and
+  [Fabric Language Kotlin](https://github.com/FabricMC/fabric-language-kotlin).
+- **NeoForge:** put `dbhvault-neoforge-<version>.jar` in `mods/` alongside
+  [Kotlin for Forge](https://github.com/thedarkcolour/KotlinForForge) **5.x**
+  (5.11 or newer; the 6.x line is for Minecraft 1.21.9+).
 
 ## Toolchain
 
 | Component | Version |
 | --- | --- |
-| Minecraft | 26.1 |
-| Fabric Loader | 0.19.2 |
-| Fabric API | 0.145.1+26.1 |
-| [Fabric Language Kotlin](https://github.com/FabricMC/fabric-language-kotlin) | 1.13.11+kotlin.2.3.21 |
-| Loom | 1.16.1 |
 | Gradle | 9.4.1 |
 | Kotlin | 2.3.21 |
-| Java | 25 |
+| Fabric: Minecraft / Loader / Fabric API / Loom | 26.3 / 0.19.5 / 0.161.0+26.3 / 1.16.1 |
+| NeoForge: Minecraft / NeoForge / ModDevGradle / Kotlin for Forge | 1.21.1 / 21.1.265 / 2.0.149 / 5.11.0 |
+| Java | 25 (Fabric), 21 (shared code and NeoForge) |
+
+Exact versions live in `gradle.properties`.
 
 ## Getting started
 
-1. Install JDK 25 (`brew install openjdk@25`).
+1. Install both JDKs (`brew install openjdk@21 openjdk@25`) and tell Gradle
+   where they are:
+   ```sh
+   export JDK21=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+   export JDK25=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+   export JAVA_HOME=$JDK25
+   ```
 2. Run a dev server:
    ```sh
-   ./gradlew runServer
+   ./gradlew :fabric:runServer     # Minecraft 26.3
+   ./gradlew :neoforge:runServer   # Minecraft 1.21.1
    ```
-3. Build the distributable jar:
+3. Build both jars and run the tests:
    ```sh
    ./gradlew build
    ```
+   The jars land in `fabric/build/libs/` and `neoforge/build/libs/`.
 
 ## Project layout
 
 ```
-src/main/
-├── kotlin/dev/skrasek/dbhvault/      # Kotlin sources
-│   └── DBHVault.kt                   # DedicatedServerModInitializer entrypoint
-├── java/dev/skrasek/dbhvault/mixin/  # Java sources (mixins must be Java)
-└── resources/
-    ├── fabric.mod.json
-    ├── dbhvault.mixins.json
-    └── assets/dbhvault/
+common/      Backup logic and all tests. Plain Kotlin, no Minecraft.
+shared-mc/   Minecraft-facing code (commands, chat) compiled into both loaders.
+fabric/      Fabric entrypoint, fabric.mod.json, 26.x-specific calls.
+neoforge/    NeoForge entrypoint, neoforge.mods.toml, 1.21.1-specific calls.
 ```
 
-There is no `src/client/` source set — the mod ships with `"environment": "server"`
-in `fabric.mod.json` and the entrypoint implements `DedicatedServerModInitializer`,
-so Loader will refuse to load it on a logical client.
-
-## Notes on 26.1.x
-
-- 26.1 is the first **unobfuscated** Minecraft release. Loom no longer remaps your
-  code, which is why dependencies use plain `implementation` instead of
-  `modImplementation`.
-- Yarn mappings are no longer officially supported; this project uses Mojang's
-  official mappings (the default in Loom 1.15+).
-- Mixins must still be written in Java, not Kotlin — they live under
-  `src/main/java/.../mixin/`.
+The few Minecraft calls that differ between 1.21.1 and 26.x live in a
+`Platform.kt` in each loader module. See `CLAUDE.md` for the full architecture
+notes.
 
 ## License
 
