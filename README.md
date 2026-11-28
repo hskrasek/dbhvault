@@ -67,7 +67,7 @@ neoforge/    NeoForge entrypoint, neoforge.mods.toml, 1.21.1-specific calls.
 ```
 
 The few Minecraft calls that differ between 1.21.1 and 26.x live in a
-`Platform.kt` in each loader module. See `CLAUDE.md` for the full architecture
+`Platform.kt` in each loader module. See `AGENTS.md` for the full architecture
 notes.
 
 ## License
