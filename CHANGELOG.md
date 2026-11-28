@@ -16,6 +16,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two. Requires Kotlin for Forge 5.x (5.11 or newer) on the server; players
   install nothing. On NeoForge, `/vault` stays registered after `/reload`.
 
+### Fixed
+
+- **The mod's own log lines were missing whenever a Sentry DSN was
+  configured.** The logger set up for Sentry was created at WARN, which
+  dropped every INFO line ("DBHVault initialized", "Backup complete", skipped
+  scheduled backups) before it reached the console and `latest.log`. The
+  logger now inherits the server's level; only WARN and above still go to
+  Sentry.
+- **`/vault` settings commands stripped every comment from
+  `config/dbhvault.toml`.** The explanatory comments are now written back on
+  each save, and the default file is produced by the same writer, so a command
+  no longer changes the file's layout. Comments you add yourself are still
+  not kept.
+- **On Fabric, `/vault` disappeared after `/reload`** until the server was
+  restarted. It is now re-registered whenever Minecraft rebuilds the command
+  tree.
+
 ### Changed
 
 - The Fabric jar is now named `dbhvault-fabric-<version>.jar` (was

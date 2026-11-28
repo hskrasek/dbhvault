@@ -115,4 +115,36 @@ class ConfigManagerTest {
         assertEquals(12, reloaded.schedule.intervalHours)
         assertEquals(50, reloaded.retention.keepLast)
     }
+
+    @Test
+    fun `save keeps the explanatory comments`() {
+        val dir = tempDir()
+        val configPath = dir.resolve("dbhvault.toml")
+        val manager = ConfigManager(configPath)
+        val original = manager.loadOrCreate()
+
+        manager.save(original.copy(schedule = original.schedule.copy(intervalHours = 12)))
+
+        val text = configPath.toFile().readText()
+        assertTrue(text.startsWith("# DBHVault configuration."), "header comment should survive a save:\n$text")
+        assertTrue("# When true, scheduled backups are skipped" in text, "idle-skip comment missing:\n$text")
+        assertTrue("# Hybrid: keep the last N backups" in text, "retention comment missing:\n$text")
+        assertTrue("# tar.zst is the default." in text, "compression comment missing:\n$text")
+        assertTrue("intervalHours = 12" in text, "edited value missing:\n$text")
+    }
+
+    @Test
+    fun `default file and a saved default config are identical`() {
+        // One writer for both paths, so a /vault command never reshuffles the
+        // file an operator has been reading.
+        val dir = tempDir()
+        val configPath = dir.resolve("dbhvault.toml")
+        val manager = ConfigManager(configPath)
+        val config = manager.loadOrCreate()
+        val asCreated = configPath.toFile().readText()
+
+        manager.save(config)
+
+        assertEquals(asCreated, configPath.toFile().readText())
+    }
 }
