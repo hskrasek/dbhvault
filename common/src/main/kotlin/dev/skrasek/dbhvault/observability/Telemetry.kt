@@ -140,7 +140,10 @@ object Telemetry {
     internal fun resolveOrCreateModLoggerConfig(cfg: Configuration): LoggerConfig {
         val existing = cfg.getLoggerConfig(MOD_LOGGER_NAME)
         if (existing.name == MOD_LOGGER_NAME) return existing
-        val created = LoggerConfig(MOD_LOGGER_NAME, Level.WARN, true)
+        // No level of its own (null = inherit). Giving it WARN here would drop
+        // every INFO line from the mod before it reached the console; the WARN
+        // threshold for Sentry is set on the appender reference instead.
+        val created = LoggerConfig(MOD_LOGGER_NAME, null, true)
         cfg.addLogger(MOD_LOGGER_NAME, created)
         return created
     }

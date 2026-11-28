@@ -289,6 +289,37 @@ class TelemetryTest {
 
         assertTrue(resolved.isAdditive, "mod logger config must be additive")
     }
+
+    @Test
+    fun `mod INFO lines still reach the root appender after the mod logger config is created`() {
+        // Regression: the dedicated config used to be created at WARN, which
+        // silently dropped every INFO line from the mod ("DBHVault
+        // initialized", "Backup complete") whenever a Sentry DSN was set.
+        val seen = mutableListOf<String>()
+        val console = object : org.apache.logging.log4j.core.appender.AbstractAppender(
+            "capture", null, null, true, org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY,
+        ) {
+            override fun append(event: org.apache.logging.log4j.core.LogEvent) {
+                seen += event.message.formattedMessage
+            }
+        }
+        console.start()
+        val cfg = DefaultConfiguration()
+        cfg.rootLogger.level = Level.INFO
+        cfg.rootLogger.addAppender(console, null, null)
+        val ctx = org.apache.logging.log4j.core.LoggerContext("telemetry-test")
+        ctx.start(cfg)
+        try {
+            Telemetry.resolveOrCreateModLoggerConfig(cfg)
+            ctx.updateLoggers()
+
+            ctx.getLogger("${Telemetry.MOD_LOGGER_NAME}.VaultBootstrap").info("Backup complete")
+
+            assertEquals(listOf("Backup complete"), seen)
+        } finally {
+            ctx.stop()
+        }
+    }
 }
 
 /** Test double for asserting sink delegation. */

@@ -56,7 +56,7 @@ All packages are under `dev/skrasek/dbhvault/`.
 - `backup/` — `BackupOrchestrator` (freeze world, archive, then retention), `BackupRequest`/`BackupResult`, `BackupMetadata`, `BackupNaming`.
   - `backup/archive/` — `BackupArchiver` with `TarZstdArchiver` (default) and `ZipArchiver` (fallback when zstd-jni native init fails); `ArchiverFactory` picks the effective format.
   - `backup/storage/` — `BackupRegistry` (scan/list backups on disk), `RetentionPolicy`, `HybridRetention` (keep last N *or* within X days; pinned backups never pruned).
-- `config/` — `Config`, `ConfigDefaults` (default TOML), `ConfigManager` (tomlkt; file at `config/dbhvault.toml`; values are clamped to command ranges; a malformed file is not overwritten).
+- `config/` — `Config`, `ConfigManager` (tomlkt; file at `config/dbhvault.toml`; values are clamped to command ranges; a malformed file is not overwritten). The comments in the file come from `@TomlComment` annotations on `Config` plus a header in `ConfigManager`, and are rewritten on every save; the default file goes through the same writer.
 - `schedule/` — `BackupScheduler`, `IdleTracker`, `Clock`.
 - `observability/Telemetry.kt` — Sentry init/shutdown and exception capture. Version tags are passed in by the loader entrypoint.
 - `util/ByteFormat.kt`.
@@ -83,7 +83,7 @@ If a line in `shared-mc` stops compiling on one version, add a function to **bot
 
 Both entrypoints only map loader events onto `VaultBootstrap` (`start`, `stop`, `recordActivity`, `registerCommands`) and pass version tags to `Telemetry.init`.
 
-- **Fabric:** `dev.skrasek.dbhvault.DBHVault`, a Kotlin `object` implementing `DedicatedServerModInitializer`. `fabric.mod.json` therefore uses `"adapter": "kotlin"` — without it, Loader would call a no-arg Java constructor and fail. Any new Fabric entrypoint declared as a Kotlin `object` must also set `"adapter": "kotlin"`.
+- **Fabric:** `dev.skrasek.dbhvault.DBHVault`, a Kotlin `object` implementing `DedicatedServerModInitializer`. `fabric.mod.json` therefore uses `"adapter": "kotlin"` — without it, Loader would call a no-arg Java constructor and fail. Any new Fabric entrypoint declared as a Kotlin `object` must also set `"adapter": "kotlin"`. It also registers a `CommandRegistrationCallback` so `/vault` survives `/reload`.
 - **NeoForge:** `dev.skrasek.dbhvault.DBHVaultNeoForge`, a Kotlin `object` annotated `@Mod("dbhvault", dist = [Dist.DEDICATED_SERVER])`. This works because `neoforge.mods.toml` sets `modLoader = "kotlinforforge"`. It also listens for `RegisterCommandsEvent` so `/vault` survives `/reload`, and for `ServerStoppedEvent` as well as `ServerStoppingEvent`, because only the former fires after a crash.
 
 ### Server-only enforcement

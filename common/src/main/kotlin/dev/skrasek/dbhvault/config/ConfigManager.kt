@@ -15,6 +15,13 @@ import kotlin.io.path.readText
  * Writes are atomic (temp file + ATOMIC_MOVE) so a crash mid-write
  * can't truncate the config.
  */
+private const val FILE_HEADER = """# DBHVault configuration.
+# Edit values here, or use /vault commands at runtime.
+# /vault commands rewrite this file: the comments below are written back,
+# comments you add yourself are not.
+
+"""
+
 class ConfigManager(private val configPath: Path) {
     private val logger = LoggerFactory.getLogger(ConfigManager::class.java)
 
@@ -42,10 +49,7 @@ class ConfigManager(private val configPath: Path) {
         if (!configPath.toFile().exists()) {
             logger.info("Config file not found at {}, writing defaults.", configPath)
 
-            configPath.createParentDirectories()
-            configPath.toFile().writeText(DEFAULT_CONFIG_TOML)
-
-            return Config()
+            return Config().also(::save)
         }
 
         return try {
@@ -82,12 +86,18 @@ class ConfigManager(private val configPath: Path) {
         return clamped
     }
 
+    /**
+     * Writes [config] with the file header and the `@TomlComment` texts from
+     * [Config]. The default file is written through here too, so a `/vault`
+     * command never changes the file's layout. Comments an operator added by
+     * hand are not kept.
+     */
     fun save(config: Config) {
         configPath.createParentDirectories()
 
         val tmpConfigPath = configPath.resolveSibling("${configPath.fileName}.tmp")
 
-        tmpConfigPath.toFile().writeText(toml.encodeToString(config))
+        tmpConfigPath.toFile().writeText(FILE_HEADER + toml.encodeToString(config) + "\n")
 
         Files.move(tmpConfigPath, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
