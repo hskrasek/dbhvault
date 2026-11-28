@@ -1,10 +1,10 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+This file provides guidance to AI coding agents when working with code in this repository.
 
 ## Project
 
-**DBHVault** — a server-only world-backup mod for the Dashboarders Heaven servers, written in Kotlin. One repo and one version number produce two jars:
+**DBHVault** — a server-only mod written in Kotlin that provides scheduled and manual world backups (with retention, idle-skip, and Sentry error reporting) for the Dashboarders Heaven servers. See `CHANGELOG.md` for release history. One repo and one version number produce two jars:
 
 | Jar | Loader | Minecraft | Java |
 | --- | --- | --- | --- |
@@ -13,16 +13,12 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 Both must behave identically: same archive format, config file, and `/vault` commands. Backup logic exists once; the loader modules are wiring.
 
-## Repository
-
-This repo uses git for version control.
-
 ## Commands
 
 | Task | Command |
 | --- | --- |
 | Build both jars and run all tests | `./gradlew build` |
-| Run the tests only | `./gradlew :common:test` |
+| Run unit tests (JUnit 5 + MockK) | `./gradlew :common:test` |
 | Run the Fabric dev server (26.3) | `./gradlew :fabric:runServer` |
 | Run the NeoForge dev server (1.21.1) | `./gradlew :neoforge:runServer` |
 | Decompile Minecraft for IDE navigation | `./gradlew :fabric:genSources` |
@@ -50,6 +46,32 @@ neoforge/    Gradle project. ModDevGradle, Java 21, NeoForge 21.1.265. Entrypoin
 - `shared-mc` is compiled twice because its source is identical on both Minecraft versions but must link against each one separately. Code there must compile against **both** 1.21.1 and 26.3.
 - `common` classes are packed into each loader jar as plain classes (`tasks.jar { from(commonMain.output) }`), not as a nested jar. The loader modules depend on `common`'s compiled output, not on `project(":common")`: Loom rejects project dependencies that are not Loom projects.
 - Loom and ModDevGradle must never be applied to the same project.
+
+### Source layout
+
+All packages are under `dev/skrasek/dbhvault/`.
+
+`common/src/main/kotlin/` (no Minecraft types):
+
+- `backup/` — `BackupOrchestrator` (freeze world, archive, then retention), `BackupRequest`/`BackupResult`, `BackupMetadata`, `BackupNaming`.
+  - `backup/archive/` — `BackupArchiver` with `TarZstdArchiver` (default) and `ZipArchiver` (fallback when zstd-jni native init fails); `ArchiverFactory` picks the effective format.
+  - `backup/storage/` — `BackupRegistry` (scan/list backups on disk), `RetentionPolicy`, `HybridRetention` (keep last N *or* within X days; pinned backups never pruned).
+- `config/` — `Config`, `ConfigDefaults` (default TOML), `ConfigManager` (tomlkt; file at `config/dbhvault.toml`; values are clamped to command ranges; a malformed file is not overwritten).
+- `schedule/` — `BackupScheduler`, `IdleTracker`, `Clock`.
+- `observability/Telemetry.kt` — Sentry init/shutdown and exception capture. Version tags are passed in by the loader entrypoint.
+- `util/ByteFormat.kt`.
+
+Tests live in `common/src/test/kotlin/` and mirror the main package structure.
+
+`shared-mc/src/main/kotlin/` (Minecraft types, same source for both versions):
+
+- `VaultBootstrap.kt` — builds config, orchestrator and scheduler, registers `/vault` on the live dispatcher, tears down on stop, and records player activity.
+- `DBHVaultRuntime.kt` — holds the live wiring (scope, orchestrator, registry, scheduler, idle tracker, notifier) and the current `Config`. `applyConfig` updates, persists, and broadcasts a config change. Callbacks read config via `runtime.config()` so runtime edits take effect without restart.
+- `backup/WorldFlush.kt` — flushes and freezes world saving around an archive.
+- `command/` — `/vault` Brigadier tree: `VaultCommand` registers `backup`, `list`, `info`, `schedule`, `retention`, `idle`, `config` subcommands (one class each).
+- `notify/Notifier.kt` — chat broadcasts scoped by `ALL_PLAYERS` / `OPS_ONLY` etc.
+- `permissions/Permissions.kt` — op-level checks (4 for mutating commands, 2 for `list`/`info`). The node constants are reserved hooks only; no permissions library is wired in.
+- `util/Messages.kt` — chat formatting.
 
 ### Version seams: `Platform.kt`
 
@@ -112,6 +134,10 @@ The mixin config's `compatibilityLevel` is `JAVA_25` and must match the Java too
 
 The NeoForge jar declares a version *range* for each nested library; the exclusive upper bounds are the `*_jarjar_max` properties. When bumping zstd-jni, tomlkt or Sentry up to its bound, raise the bound too, or the range becomes empty.
 
+Kotlin is intentionally pinned to 2.3.21 so the Fabric jar runs on 26.1's fabric-language-kotlin (2.3.21) and newer builds (backward-compatible). Bump only if dropping 26.1 support.
+
+Releases: bump `mod_version`, add a `CHANGELOG.md` entry (Keep a Changelog format), and update the `fabric.mod.json` `depends.minecraft` range or the `neoforge.mods.toml` ranges if the supported versions change. Shared code must compile against 26.3 yet run on 26.1–26.3; avoid APIs that exist only in the newest version.
+
 `log4j_version`, `slf4j_version` and `commons_compress_version` are pinned to what Minecraft **1.21.1** ships, so `common` cannot use an API the older server lacks.
 
 ### Resource templating
@@ -122,10 +148,13 @@ The NeoForge jar declares a version *range* for each nested library; the exclusi
 
 Extend the `expand(...)` map in the owning module's build file if you need more tokens.
 
+The Sentry DSN comes from the gitignored `local.properties` (copy `local.properties.example`); leave it blank in dev. `SENTRY_AUTH_TOKEN` in the environment enables source-bundle upload for release builds. Do not bundle `log4j-*` — Minecraft supplies it.
+
 ### Where to add code
 
 - Backup logic with no Minecraft types → `common/src/main/kotlin/dev/skrasek/dbhvault/`, with tests in `common/src/test/`.
 - Minecraft-facing code that is the same on both versions (commands, chat) → `shared-mc/src/main/kotlin/dev/skrasek/dbhvault/`.
+- New `/vault` subcommands → a new class in `shared-mc`'s `command/`, registered in `VaultCommand.registerDirect`, gated through `Permissions.check`.
 - A Minecraft call that differs by version → both `Platform.kt` files.
 - Loader event wiring → that loader's entrypoint.
 - Translation strings → `shared-mc/src/main/resources/assets/dbhvault/lang/en_us.json`.
@@ -141,5 +170,6 @@ The string `dbhvault` is hardcoded in these places. Renaming requires touching a
 5. `shared-mc/src/main/resources/assets/dbhvault/` — directory name
 6. `loom { mods { register("dbhvault") } }` and `neoForge { mods { register("dbhvault") } }` in the two module build files
 7. `gradle.properties` — `archives_base_name`
+8. The `config/dbhvault.toml` path in `VaultBootstrap.start`, the `dbhvault.build.properties` filename (resource, `Telemetry`, and `processResources` in `common`), and the Sentry `projectName` in both loader build files
 
 Plus `settings.gradle.kts`'s `rootProject.name` and the Kotlin package directories.
