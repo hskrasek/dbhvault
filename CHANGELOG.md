@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] — 2026-12-13
+
+### Added
+
+- **Minecraft 26.4 support on Fabric.** The Fabric jar now runs on Minecraft
+  26.1 through 26.4. Version 1.4.0 and earlier do not start on 26.4.
+
+### Changed
+
+- The Fabric jar is built against Minecraft 26.4 (Fabric Loader 0.20.1, Fabric
+  API 0.169.4+26.4). Its requirements on the server are unchanged.
+- `/vault` is now added while the server builds its command list, on both
+  loaders, instead of afterwards. Minecraft 26.4 no longer allows late
+  additions. Commands, permissions (op level 4 to change settings or start a
+  backup, op level 2 for `list` and `info`) and output are the same as before.
+- The build now uses Gradle 9.9.4 and Fabric Loom 1.20.2, which Minecraft 26.4
+  requires.
+
 ## [1.4.0] — 2026-11-29
 
 ### Added

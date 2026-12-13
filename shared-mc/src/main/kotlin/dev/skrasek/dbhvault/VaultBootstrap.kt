@@ -1,6 +1,7 @@
 package dev.skrasek.dbhvault
 
 import com.mojang.brigadier.CommandDispatcher
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType
 import dev.skrasek.dbhvault.backup.BackupOrchestrator
 import dev.skrasek.dbhvault.backup.BackupResult
 import dev.skrasek.dbhvault.backup.WorldFlush
@@ -68,19 +69,19 @@ object VaultBootstrap {
         runtimeRef.get()?.idleTracker?.recordActivity(Instant.now())
     }
 
-    /**
-     * Registers `/vault` on [dispatcher] if the runtime exists; otherwise a
-     * no-op. For loaders that rebuild the command tree after [start] (e.g. on
-     * `/reload`).
-     */
-    fun registerCommands(dispatcher: CommandDispatcher<CommandSourceStack>) {
-        runtimeRef.get()?.let { VaultCommand.registerDirect(dispatcher, it) }
-    }
+    private val NOT_RUNNING = SimpleCommandExceptionType(Component.literal("DBHVault is not running."))
 
     /**
-     * Builds the runtime and registers `/vault`. Call when the server is
-     * starting, on the server thread.
+     * Registers `/vault` on [dispatcher]. Call from the loader's
+     * command-registration hook, every time Minecraft builds the command tree
+     * (startup and `/reload`). The first build happens before [start], so the
+     * commands look the runtime up when they run.
      */
+    fun registerCommands(dispatcher: CommandDispatcher<CommandSourceStack>) {
+        VaultCommand.register(dispatcher) { runtimeRef.get() ?: throw NOT_RUNNING.create() }
+    }
+
+    /** Builds the runtime. Call when the server is starting, on the server thread. */
     fun start(server: MinecraftServer) {
         val configManager = ConfigManager(Paths.get("config", "dbhvault.toml"))
         val cfg = configManager.loadOrCreate()
@@ -194,12 +195,6 @@ object VaultBootstrap {
         )
         runtimeRef.set(runtime)
 
-        // Register directly on the live dispatcher: the loader's command
-        // registration hook already fired (on Fabric, during the dedicated-server
-        // worldStem load on the main thread, before SERVER_STARTING fires on
-        // the server thread), so attaching a callback now would only take effect
-        // after a /reload.
-        VaultCommand.registerDirect(server.commands.dispatcher, runtime)
         scheduler.start(scope)
 
         logger.info(

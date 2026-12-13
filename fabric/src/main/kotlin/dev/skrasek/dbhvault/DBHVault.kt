@@ -21,14 +21,10 @@ object DBHVault : DedicatedServerModInitializer {
         )
         logger.info("Opening the vault for {}", VaultBootstrap.MOD_ID)
 
-        // Bootstrap during SERVER_STARTING — this fires *before* MinecraftServer.initServer(),
-        // which is where Commands is constructed and CommandRegistrationCallback fires.
-        // Doing the bootstrap (and command registration) here ensures `/vault` is wired
-        // into the initial command tree, so it works without a `/reload`.
         ServerLifecycleEvents.SERVER_STARTING.register { server -> VaultBootstrap.start(server) }
         ServerLifecycleEvents.SERVER_STOPPING.register { _ -> VaultBootstrap.stop() }
-        // Minecraft rebuilds the command tree on /reload. This puts /vault back;
-        // it is a no-op on the first build, which happens before SERVER_STARTING.
+        // Fires each time Minecraft builds the command tree: once while the
+        // server loads (before SERVER_STARTING) and again on every /reload.
         CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> VaultBootstrap.registerCommands(dispatcher) }
         ServerPlayConnectionEvents.JOIN.register { _, _, _ -> VaultBootstrap.recordActivity() }
         ServerPlayConnectionEvents.DISCONNECT.register { _, _ -> VaultBootstrap.recordActivity() }

@@ -8,7 +8,7 @@ This file provides guidance to AI coding agents when working with code in this r
 
 | Jar | Loader | Minecraft | Java |
 | --- | --- | --- | --- |
-| `dbhvault-fabric-<version>.jar` | Fabric | 26.1–26.3 (built against 26.3, declares `>=26.1 <26.4`) | 25 |
+| `dbhvault-fabric-<version>.jar` | Fabric | 26.1–26.4 (built against 26.4, declares `>=26.1 <26.5`) | 25 |
 | `dbhvault-neoforge-<version>.jar` | NeoForge 21.1.265+ | 1.21.1 | 21 |
 
 Both must behave identically: same archive format, config file, and `/vault` commands. Backup logic exists once; the loader modules are wiring.
@@ -19,7 +19,7 @@ Both must behave identically: same archive format, config file, and `/vault` com
 | --- | --- |
 | Build both jars and run all tests | `./gradlew build` |
 | Run unit tests (JUnit 5 + MockK) | `./gradlew :common:test` |
-| Run the Fabric dev server (26.3) | `./gradlew :fabric:runServer` |
+| Run the Fabric dev server (26.4) | `./gradlew :fabric:runServer` |
 | Run the NeoForge dev server (1.21.1) | `./gradlew :neoforge:runServer` |
 | Decompile Minecraft for IDE navigation | `./gradlew :fabric:genSources` |
 | Clean build outputs | `./gradlew clean` |
@@ -28,7 +28,7 @@ Always qualify `runServer` with the module. A bare `./gradlew runServer` starts 
 
 There is intentionally no client run task — see "Server-only enforcement" below.
 
-The build needs **both JDK 21 and JDK 25**. `gradle.properties` tells Gradle to find them through the `JDK21` and `JDK25` environment variables, so set both to the JDK home directories (and `JAVA_HOME` to JDK 25) before running Gradle. The wrapper auto-downloads Gradle 9.4.
+The build needs **both JDK 21 and JDK 25**. `gradle.properties` tells Gradle to find them through the `JDK21` and `JDK25` environment variables, so set both to the JDK home directories (and `JAVA_HOME` to JDK 25) before running Gradle. The wrapper auto-downloads Gradle 9.9 (Loom 1.20 will not run on anything older).
 
 ## Architecture
 
@@ -39,11 +39,11 @@ common/      Gradle project. Plain Kotlin, Java 21, no Minecraft on the classpat
              Backup, archive, retention, schedule, config, telemetry, and ALL tests.
 shared-mc/   NOT a Gradle project — a source directory compiled into both loaders.
              Commands, notifier, permissions, world flush, VaultBootstrap.
-fabric/      Gradle project. Loom, Java 25, Minecraft 26.3. Entrypoint + metadata.
+fabric/      Gradle project. Loom, Java 25, Minecraft 26.4. Entrypoint + metadata.
 neoforge/    Gradle project. ModDevGradle, Java 21, NeoForge 21.1.265. Entrypoint + metadata.
 ```
 
-- `shared-mc` is compiled twice because its source is identical on both Minecraft versions but must link against each one separately. Code there must compile against **both** 1.21.1 and 26.3.
+- `shared-mc` is compiled twice because its source is identical on both Minecraft versions but must link against each one separately. Code there must compile against **both** 1.21.1 and 26.4.
 - `common` classes are packed into each loader jar as plain classes (`tasks.jar { from(commonMain.output) }`), not as a nested jar. The loader modules depend on `common`'s compiled output, not on `project(":common")`: Loom rejects project dependencies that are not Loom projects.
 - Loom and ModDevGradle must never be applied to the same project.
 
@@ -65,17 +65,17 @@ Tests live in `common/src/test/kotlin/` and mirror the main package structure.
 
 `shared-mc/src/main/kotlin/` (Minecraft types, same source for both versions):
 
-- `VaultBootstrap.kt` — builds config, orchestrator and scheduler, registers `/vault` on the live dispatcher, tears down on stop, and records player activity.
+- `VaultBootstrap.kt` — builds config, orchestrator and scheduler, registers `/vault` when the loader's command hook fires, tears down on stop, and records player activity.
 - `DBHVaultRuntime.kt` — holds the live wiring (scope, orchestrator, registry, scheduler, idle tracker, notifier) and the current `Config`. `applyConfig` updates, persists, and broadcasts a config change. Callbacks read config via `runtime.config()` so runtime edits take effect without restart.
 - `backup/WorldFlush.kt` — flushes and freezes world saving around an archive.
-- `command/` — `/vault` Brigadier tree: `VaultCommand` registers `backup`, `list`, `info`, `schedule`, `retention`, `idle`, `config` subcommands (one class each).
+- `command/` — `/vault` Brigadier tree: `VaultCommand` registers `backup`, `list`, `info`, `schedule`, `retention`, `idle`, `config` subcommands (one class each). Subcommands receive a `() -> DBHVaultRuntime` and call it when a command runs, because the tree is built before the runtime exists.
 - `notify/Notifier.kt` — chat broadcasts scoped by `ALL_PLAYERS` / `OPS_ONLY` etc.
 - `permissions/Permissions.kt` — op-level checks (4 for mutating commands, 2 for `list`/`info`). The node constants are reserved hooks only; no permissions library is wired in.
 - `util/Messages.kt` — chat formatting.
 
 ### Version seams: `Platform.kt`
 
-Each loader module has its own `dev/skrasek/dbhvault/platform/Platform.kt` — same package, same object name, same function signatures, different bodies. It holds the Minecraft calls that differ between 1.21.1 and 26.x (op-level check, is-player-op, game version name). `shared-mc` calls `Platform` and never branches on version itself.
+Each loader module has its own `dev/skrasek/dbhvault/platform/Platform.kt` — same package, same object name, same function signatures, different bodies. It holds the Minecraft calls that differ between 1.21.1 and 26.x (op-level command requirement, command argument types, is-player-op, game version name). `shared-mc` calls `Platform` and never branches on version itself.
 
 If a line in `shared-mc` stops compiling on one version, add a function to **both** `Platform.kt` files. Do not introduce an interface, and do not put backup logic in a loader module.
 
@@ -83,8 +83,8 @@ If a line in `shared-mc` stops compiling on one version, add a function to **bot
 
 Both entrypoints only map loader events onto `VaultBootstrap` (`start`, `stop`, `recordActivity`, `registerCommands`) and pass version tags to `Telemetry.init`.
 
-- **Fabric:** `dev.skrasek.dbhvault.DBHVault`, a Kotlin `object` implementing `DedicatedServerModInitializer`. `fabric.mod.json` therefore uses `"adapter": "kotlin"` — without it, Loader would call a no-arg Java constructor and fail. Any new Fabric entrypoint declared as a Kotlin `object` must also set `"adapter": "kotlin"`. It also registers a `CommandRegistrationCallback` so `/vault` survives `/reload`.
-- **NeoForge:** `dev.skrasek.dbhvault.DBHVaultNeoForge`, a Kotlin `object` annotated `@Mod("dbhvault", dist = [Dist.DEDICATED_SERVER])`. This works because `neoforge.mods.toml` sets `modLoader = "kotlinforforge"`. It also listens for `RegisterCommandsEvent` so `/vault` survives `/reload`, and for `ServerStoppedEvent` as well as `ServerStoppingEvent`, because only the former fires after a crash.
+- **Fabric:** `dev.skrasek.dbhvault.DBHVault`, a Kotlin `object` implementing `DedicatedServerModInitializer`. `fabric.mod.json` therefore uses `"adapter": "kotlin"` — without it, Loader would call a no-arg Java constructor and fail. Any new Fabric entrypoint declared as a Kotlin `object` must also set `"adapter": "kotlin"`. `/vault` is registered from a `CommandRegistrationCallback`, which fires on the first command-tree build and again on every `/reload`.
+- **NeoForge:** `dev.skrasek.dbhvault.DBHVaultNeoForge`, a Kotlin `object` annotated `@Mod("dbhvault", dist = [Dist.DEDICATED_SERVER])`. This works because `neoforge.mods.toml` sets `modLoader = "kotlinforforge"`. `/vault` is registered from `RegisterCommandsEvent`, which fires on the first command-tree build and again on every `/reload`. It listens for `ServerStoppedEvent` as well as `ServerStoppingEvent`, because only the former fires after a crash.
 
 ### Server-only enforcement
 
@@ -128,6 +128,16 @@ The mixin config's `compatibilityLevel` is `JAVA_25` and must match the Java too
 - There is no `mappings(...)` line; Mojang ships parameter names directly.
 - The publishable artifact comes from `tasks.jar` — there is no `remapJar` step.
 
+### Minecraft 26.4 command rules (Fabric module)
+
+26.4 rebuilt the command system, and the one Fabric jar has to satisfy it while still running on 26.1–26.3. Three rules, all of which compile fine when broken and only fail when the server starts:
+
+- **Register only inside the loader's command hook.** `Commands.getDispatcher()` is gone: Minecraft copies the tree once it is built, so nothing can be added later. This is why commands look the runtime up when they run.
+- **`requires(...)` must be Minecraft's own check**, from `Commands.hasPermission(PermissionCheck.Require(...))`. Any other predicate, including a Kotlin lambda, throws while the tree is built. Use `Permissions.require(...)`, which gets it from `Platform.requiresOpLevel`. The `Commands.LEVEL_*` constants were removed in 26.4; do not use them.
+- **Argument types must be Minecraft's** (`IntegerArgument`, `StringArgument`, …), not Brigadier's `IntegerArgumentType`/`StringArgumentType`. Those classes do not exist before 26.4, so `Platform.intArg`/`Platform.wordArg` pick at runtime and keep the 26.4 calls in a separate nested object. A new argument type needs the same treatment in both `Platform.kt` files. Reading a value with Brigadier's `getInteger`/`getString` is fine everywhere.
+
+After changing commands, start a real server on the oldest and newest supported versions (not just `runServer`) and run `/vault` from the console.
+
 ### Version pinning
 
 `gradle.properties` is the single source of truth for every external version (both Minecraft versions, Loader, Loom, Fabric API, NeoForge, ModDevGradle, Kotlin for Forge, Kotlin, libraries, mod identity). Plugin versions are threaded through `settings.gradle.kts`'s `pluginManagement` block and declared `apply false` in the root `build.gradle.kts`, so module build files carry no version literals. Bumping anything starts in `gradle.properties`.
@@ -136,7 +146,7 @@ The NeoForge jar declares a version *range* for each nested library; the exclusi
 
 Kotlin is intentionally pinned to 2.3.21 so the Fabric jar runs on 26.1's fabric-language-kotlin (2.3.21) and newer builds (backward-compatible). Bump only if dropping 26.1 support.
 
-Releases: bump `mod_version`, add a `CHANGELOG.md` entry (Keep a Changelog format), and update the `fabric.mod.json` `depends.minecraft` range or the `neoforge.mods.toml` ranges if the supported versions change. Shared code must compile against 26.3 yet run on 26.1–26.3; avoid APIs that exist only in the newest version.
+Releases: bump `mod_version`, add a `CHANGELOG.md` entry (Keep a Changelog format), and update the `fabric.mod.json` `depends.minecraft` range or the `neoforge.mods.toml` ranges if the supported versions change. Shared code must compile against 26.4 yet run on 26.1–26.4; avoid APIs that exist only in the newest version, or put them behind `Platform` as the argument types are.
 
 `log4j_version`, `slf4j_version` and `commons_compress_version` are pinned to what Minecraft **1.21.1** ships, so `common` cannot use an API the older server lacks.
 
@@ -154,7 +164,7 @@ The Sentry DSN comes from the gitignored `local.properties` (copy `local.propert
 
 - Backup logic with no Minecraft types → `common/src/main/kotlin/dev/skrasek/dbhvault/`, with tests in `common/src/test/`.
 - Minecraft-facing code that is the same on both versions (commands, chat) → `shared-mc/src/main/kotlin/dev/skrasek/dbhvault/`.
-- New `/vault` subcommands → a new class in `shared-mc`'s `command/`, registered in `VaultCommand.registerDirect`, gated through `Permissions.check`.
+- New `/vault` subcommands → a new class in `shared-mc`'s `command/`, registered in `VaultCommand.register`, gated through `Permissions.require`.
 - A Minecraft call that differs by version → both `Platform.kt` files.
 - Loader event wiring → that loader's entrypoint.
 - Translation strings → `shared-mc/src/main/resources/assets/dbhvault/lang/en_us.json`.

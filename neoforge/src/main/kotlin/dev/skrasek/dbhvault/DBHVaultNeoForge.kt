@@ -45,8 +45,8 @@ object DBHVaultNeoForge {
         bus.addListener(ServerStoppedEvent::class.java) { _ -> VaultBootstrap.stop() }
         bus.addListener(PlayerEvent.PlayerLoggedInEvent::class.java) { _ -> VaultBootstrap.recordActivity() }
         bus.addListener(PlayerEvent.PlayerLoggedOutEvent::class.java) { _ -> VaultBootstrap.recordActivity() }
-        // Minecraft rebuilds the command tree on /reload. This puts /vault back;
-        // it is a no-op on the first build, which happens before the server starts.
+        // Fires each time Minecraft builds the command tree: once while the
+        // server loads (before ServerStartingEvent) and again on every /reload.
         bus.addListener(RegisterCommandsEvent::class.java) { event -> VaultBootstrap.registerCommands(event.dispatcher) }
     }
 

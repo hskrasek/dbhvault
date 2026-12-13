@@ -8,24 +8,24 @@ import net.minecraft.commands.Commands
 import net.minecraft.network.chat.Component
 
 internal object ConfigSubcommand {
-    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: DBHVaultRuntime) {
+    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: () -> DBHVaultRuntime) {
         root.then(
             Commands.literal("config")
-                .requires { Permissions.check(it, Permissions.Node.CONFIG, fallbackOp = 4) }
+                .requires(Permissions.require(Permissions.Node.CONFIG, fallbackOp = 4))
                 .then(
                     Commands.literal("reload")
                         .executes { ctx ->
                             // tryLoad, not loadOrCreate: a malformed file must fail
                             // the reload, not get silently replaced with defaults
                             // (applyConfig saves, which would clobber the file).
-                            val next = runtime.configManager.tryLoad()
+                            val next = runtime().configManager.tryLoad()
                             if (next == null) {
                                 ctx.source.sendFailure(
                                     Component.literal("Config file failed to parse — see server log. Running config unchanged.")
                                 )
                                 0
                             } else {
-                                runtime.applyConfig(next, "Config reloaded from disk", ctx.source)
+                                runtime().applyConfig(next, "Config reloaded from disk", ctx.source)
                                 1
                             }
                         }
@@ -33,7 +33,7 @@ internal object ConfigSubcommand {
                 .then(
                     Commands.literal("show")
                         .executes { ctx ->
-                            val cfg = runtime.config()
+                            val cfg = runtime().config()
                             ctx.source.sendSuccess({
                                 Component.literal(
                                     "DBHVault config:\n" +

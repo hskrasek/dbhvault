@@ -1,9 +1,13 @@
 package dev.skrasek.dbhvault.platform
 
+import com.mojang.brigadier.arguments.ArgumentType
+import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.StringArgumentType
 import net.minecraft.SharedConstants
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import java.util.function.Predicate
 
 /**
  * The Minecraft calls that differ between the versions DBHVault targets.
@@ -15,8 +19,14 @@ import net.minecraft.server.level.ServerPlayer
  * API: op levels are plain integers.
  */
 object Platform {
-    /** True if [source] has at least vanilla op [level] (1..4). */
-    fun hasOpLevel(source: CommandSourceStack, level: Int): Boolean = source.hasPermission(level)
+    /** A command requirement that passes for sources with at least vanilla op [level] (1..4). */
+    fun requiresOpLevel(level: Int): Predicate<CommandSourceStack> = Predicate { it.hasPermission(level) }
+
+    /** An integer argument limited to [min]..[max]. */
+    fun intArg(min: Int, max: Int): ArgumentType<Int> = IntegerArgumentType.integer(min, max)
+
+    /** A single-word string argument. */
+    fun wordArg(): ArgumentType<String> = StringArgumentType.word()
 
     fun isOp(server: MinecraftServer, player: ServerPlayer): Boolean =
         server.playerList.isOp(player.gameProfile)

@@ -6,6 +6,7 @@ import dev.skrasek.dbhvault.DBHVaultRuntime
 import dev.skrasek.dbhvault.backup.BackupRequest
 import dev.skrasek.dbhvault.backup.BackupResult
 import dev.skrasek.dbhvault.permissions.Permissions
+import dev.skrasek.dbhvault.platform.Platform
 import dev.skrasek.dbhvault.util.Messages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -14,14 +15,14 @@ import net.minecraft.commands.Commands
 import net.minecraft.network.chat.Component
 
 internal object BackupSubcommand {
-    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: DBHVaultRuntime) {
+    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: () -> DBHVaultRuntime) {
         root.then(
             Commands.literal("backup")
-                .requires { Permissions.check(it, Permissions.Node.BACKUP, fallbackOp = 4) }
-                .executes { trigger(it.source, runtime, name = null) }
+                .requires(Permissions.require(Permissions.Node.BACKUP, fallbackOp = 4))
+                .executes { trigger(it.source, runtime(), name = null) }
                 .then(
-                    Commands.argument("name", StringArgumentType.word())
-                        .executes { trigger(it.source, runtime, StringArgumentType.getString(it, "name")) }
+                    Commands.argument("name", Platform.wordArg())
+                        .executes { trigger(it.source, runtime(), StringArgumentType.getString(it, "name")) }
                 )
         )
     }

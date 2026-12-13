@@ -2,6 +2,7 @@ package dev.skrasek.dbhvault.permissions
 
 import dev.skrasek.dbhvault.platform.Platform
 import net.minecraft.commands.CommandSourceStack
+import java.util.function.Predicate
 
 /**
  * Permission gating for `/vault` subcommands.
@@ -12,7 +13,7 @@ import net.minecraft.commands.CommandSourceStack
  * with LuckPerms fallback. As of 2026-05 that library has no 26.1-compatible
  * release (latest 0.4.x stops at 1.21.6 — see
  * https://github.com/lucko/fabric-permissions-api/releases). The [Node]
- * constants and the `node` parameter on [check] are retained as
+ * constants and the `node` parameter on [require] are retained as
  * forward-compatibility hooks: when a 26.1-ready permissions library lands,
  * the swap is a single-file change here.
  *
@@ -34,9 +35,12 @@ object Permissions {
         const val CONFIG = "$ROOT.command.config"
     }
 
+    /**
+     * The `requires` predicate for a subcommand. It has to come from [Platform]:
+     * Minecraft 26.4 rejects any requirement that is not its own permission
+     * check type, so a plain lambda no longer works there.
+     */
     @Suppress("UNUSED_PARAMETER")
-    fun check(source: CommandSourceStack, node: String, fallbackOp: Int = 4): Boolean {
-        if (fallbackOp <= 0) return true
-        return Platform.hasOpLevel(source, fallbackOp)
-    }
+    fun require(node: String, fallbackOp: Int = 4): Predicate<CommandSourceStack> =
+        Platform.requiresOpLevel(fallbackOp)
 }

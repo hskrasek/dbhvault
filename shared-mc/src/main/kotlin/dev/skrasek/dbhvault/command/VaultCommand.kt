@@ -8,11 +8,13 @@ import net.minecraft.commands.Commands
 
 object VaultCommand {
     /**
-     * Register the `/vault` command tree directly onto a live dispatcher.
-     * Use this from inside SERVER_STARTING / SERVER_STARTED, where the
-     * dispatcher is already constructed.
+     * Adds the `/vault` tree to [dispatcher]. Call it from the loader's
+     * command-registration hook, while Minecraft is building the tree: since
+     * 26.4 the tree is copied once it is built, so a later registration is
+     * never seen. [runtime] is therefore resolved when a command runs, not
+     * here — the runtime does not exist yet on the first build.
      */
-    fun registerDirect(dispatcher: CommandDispatcher<CommandSourceStack>, runtime: DBHVaultRuntime) {
+    fun register(dispatcher: CommandDispatcher<CommandSourceStack>, runtime: () -> DBHVaultRuntime) {
         val root: LiteralArgumentBuilder<CommandSourceStack> = Commands.literal("vault")
         BackupSubcommand.register(root, runtime)
         ListSubcommand.register(root, runtime)

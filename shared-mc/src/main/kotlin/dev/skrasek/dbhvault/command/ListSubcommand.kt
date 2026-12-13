@@ -13,12 +13,12 @@ import java.time.format.DateTimeFormatter
 internal object ListSubcommand {
     private val FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z").withZone(ZoneOffset.UTC)
 
-    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: DBHVaultRuntime) {
+    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: () -> DBHVaultRuntime) {
         root.then(
             Commands.literal("list")
-                .requires { Permissions.check(it, Permissions.Node.LIST, fallbackOp = 2) }
+                .requires(Permissions.require(Permissions.Node.LIST, fallbackOp = 2))
                 .executes { ctx ->
-                    val entries = runtime.registry.list()
+                    val entries = runtime().registry.list()
                     if (entries.isEmpty()) {
                         ctx.source.sendSuccess({ Component.literal("No backups found.") }, false)
                     } else {

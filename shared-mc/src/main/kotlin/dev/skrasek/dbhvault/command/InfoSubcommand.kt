@@ -11,13 +11,13 @@ import java.time.Duration
 import java.time.Instant
 
 object InfoSubcommand {
-    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: DBHVaultRuntime) {
+    fun register(root: LiteralArgumentBuilder<CommandSourceStack>, runtime: () -> DBHVaultRuntime) {
         root.then(
             Commands.literal("info")
-                .requires { Permissions.check(it, Permissions.Node.INFO, fallbackOp = 2) }
+                .requires(Permissions.require(Permissions.Node.INFO, fallbackOp = 2))
                 .executes { ctx ->
-                    val cfg = runtime.config()
-                    val recent = runtime.registry.mostRecent()
+                    val cfg = runtime().config()
+                    val recent = runtime().registry.mostRecent()
                     val recentLine: Component = recent?.let { entry ->
                         val ago = Duration.between(entry.metadata.timestamp, Instant.now()).toHours()
                         Component.literal("Last backup: ${entry.path.fileName} (")

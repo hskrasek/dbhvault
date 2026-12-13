@@ -8,7 +8,7 @@ from one codebase:
 
 | Jar | Loader | Minecraft | Java |
 | --- | --- | --- | --- |
-| `dbhvault-fabric-<version>.jar` | Fabric | 26.1–26.3 | 25 |
+| `dbhvault-fabric-<version>.jar` | Fabric | 26.1–26.4 | 25 |
 | `dbhvault-neoforge-<version>.jar` | NeoForge 21.1.265+ | 1.21.1 | 21 |
 
 Both jars share the same backup logic, archive format, `config/dbhvault.toml`
@@ -29,9 +29,9 @@ Players never install DBHVault; it goes on the server only.
 
 | Component | Version |
 | --- | --- |
-| Gradle | 9.4.1 |
+| Gradle | 9.9.4 |
 | Kotlin | 2.3.21 |
-| Fabric: Minecraft / Loader / Fabric API / Loom | 26.3 / 0.19.5 / 0.161.0+26.3 / 1.16.1 |
+| Fabric: Minecraft / Loader / Fabric API / Loom | 26.4 / 0.20.1 / 0.169.4+26.4 / 1.20.2 |
 | NeoForge: Minecraft / NeoForge / ModDevGradle / Kotlin for Forge | 1.21.1 / 21.1.265 / 2.0.149 / 5.11.0 |
 | Java | 25 (Fabric), 21 (shared code and NeoForge) |
 
@@ -48,7 +48,7 @@ Exact versions live in `gradle.properties`.
    ```
 2. Run a dev server:
    ```sh
-   ./gradlew :fabric:runServer     # Minecraft 26.3
+   ./gradlew :fabric:runServer     # Minecraft 26.4
    ./gradlew :neoforge:runServer   # Minecraft 1.21.1
    ```
 3. Build both jars and run the tests:
