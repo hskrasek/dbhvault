@@ -25,6 +25,28 @@ Players never install DBHVault; it goes on the server only.
   [Kotlin for Forge](https://github.com/thedarkcolour/KotlinForForge) **5.x**
   (5.11 or newer; the 6.x line is for Minecraft 1.21.9+).
 
+## Commands
+
+All commands are subcommands of `/vault`. Op level 4 is full op; level 2 is gamemaster. Console always passes.
+
+| Syntax | Description | Arguments | Op level |
+| --- | --- | --- | --- |
+| `/vault backup [name]` | Starts a backup now. With a name, the backup is pinned and never pruned by retention. | `name`: a single word (optional) | 4 |
+| `/vault list` | Lists backups on disk with timestamp, size, file name, and pin name. | none | 2 |
+| `/vault info` | Shows the schedule, retention, and idle-skip settings and the most recent backup. | none | 2 |
+| `/vault schedule pause` | Pauses scheduled backups. | none | 4 |
+| `/vault schedule resume` | Resumes scheduled backups. | none | 4 |
+| `/vault schedule interval <hours>` | Sets the hours between scheduled backups. | `hours`: 1–168 | 4 |
+| `/vault retention keep-last <count>` | Keeps the most recent `count` backups. | `count`: 1–10000 | 4 |
+| `/vault retention keep-within-days <days>` | Keeps backups made within the last `days` days. | `days`: 1–3650 | 4 |
+| `/vault idle enable` | Enables skipping scheduled backups while the server is idle. | none | 4 |
+| `/vault idle disable` | Disables idle-skip. | none | 4 |
+| `/vault idle after-hours <hours>` | Sets how many hours without players count as idle. | `hours`: 1–720 | 4 |
+| `/vault config show` | Prints the live config values. | none | 4 |
+| `/vault config reload` | Reloads `config/dbhvault.toml`. A file that fails to parse is rejected and the running config is kept. | none | 4 |
+
+Changes made by `schedule`, `retention`, `idle`, and `config reload` apply immediately and are saved to the config file.
+
 ## Toolchain
 
 | Component | Version |
